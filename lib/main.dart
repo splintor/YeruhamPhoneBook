@@ -288,7 +288,7 @@ Future<http.Response> sendToLog(String text, SharedPreferences? prefs) {
 
   return http.post(url,
       headers: headers,
-      body: jsonEncode(<String, String>{'text': 'A: $text$logSuffix'}));
+      body: json.encode(<String, String>{'text': 'A: $text$logSuffix'}));
 }
 
 void openPage(Page page, Page? sourcePage, SharedPreferences prefs,
@@ -792,6 +792,59 @@ class PageHTMLProcessor {
   }
 }
 
+String searchable(String s) {
+  return s
+      .toLowerCase()
+      .replaceAll('-', '')
+      .replaceAll('"', '')
+      .replaceAll("'", '')
+      .replaceAll('ם', 'מ')
+      .replaceAll('ן', 'נ')
+      .replaceAll('ץ', 'צ')
+      .replaceAll('ף', 'פ')
+      .replaceAll('ך', 'כ');
+}
+
+final RegExp groupsPageBlockRE =
+    RegExp(r'<(h2|p)\b[^>]*>.*?</\1>', dotAll: true);
+final RegExp groupLinkRE = RegExp(r'<(a|img)\b');
+
+/// Keeps only the groups that match all the words in [filter], either by their
+/// own name or by the title of their section, with the titles of their sections.
+String filterGroupsHtml(String html, String filter) {
+  final List<String> words = filter
+      .split(RegExp(r'\s+'))
+      .map(searchable)
+      .where((String word) => word.isNotEmpty)
+      .toList(growable: false);
+  if (words.isEmpty) {
+    return html;
+  }
+
+  final StringBuffer result = StringBuffer();
+  String sectionHtml = '';
+  String sectionText = '';
+  for (final RegExpMatch match in groupsPageBlockRE.allMatches(html)) {
+    final String block = match.group(0)!;
+    final String text = searchable(stripHtmlTags(block)).trim();
+    if (match.group(1) == 'h2') {
+      if (text.isNotEmpty) {
+        sectionHtml = block;
+        sectionText = text;
+      }
+    } else if (block.contains(groupLinkRE) &&
+        words.every((String word) =>
+            text.contains(word) || sectionText.contains(word))) {
+      result
+        ..write(sectionHtml)
+        ..write(block);
+      sectionHtml = '';
+    }
+  }
+
+  return result.isEmpty ? '<p>לא נמצאו קבוצות מתאימות</p>' : result.toString();
+}
+
 class PageView extends StatefulWidget {
   const PageView(this.page, this.prefs, {super.key});
 
@@ -806,10 +859,12 @@ class PageViewState extends State<PageView> {
   PageViewState(this.page, this.prefs)
       : html = PageHTMLProcessor(page, prefs).html {
     openPageViews.add(this);
+    _groupsFilterController.addListener(handleGroupsFilterChanged);
   }
 
   @override
   void dispose() {
+    _groupsFilterController.dispose();
     super.dispose();
     openPageViews.remove(this);
   }
@@ -817,8 +872,12 @@ class PageViewState extends State<PageView> {
   final Page page;
   final SharedPreferences prefs;
   String html;
+  final TextEditingController _groupsFilterController = TextEditingController();
+  String _groupsFilter = '';
 
   late WebViewController webViewController;
+
+  bool get isWhatsAppGroupsPage => page.url == whatsAppGroupsUrl;
 
   @override
   void initState() {
@@ -836,12 +895,41 @@ class PageViewState extends State<PageView> {
           // onPageFinished: (String _url) => webViewController.runJavaScript(
           //     'document.body.scrollLeft = document.body.scrollWidth'),
           // onWebResourceError: (WebResourceError error) {},
+          onPageFinished: (_) {
+            // The filter might have changed while the page was loading
+            if (_groupsFilter.isNotEmpty) {
+              showFilteredGroups();
+            }
+          },
           onNavigationRequest: (NavigationRequest request) =>
               onWebViewNavigation(request, context),
         ),
       )
       ..loadHtmlString(processHTML());
   }
+
+  void handleGroupsFilterChanged() {
+    final String filter = _groupsFilterController.text.trim();
+    if (filter != _groupsFilter) {
+      setState(() => _groupsFilter = filter);
+      showFilteredGroups();
+    }
+  }
+
+  String getFilteredGroupsHtml() => PageHTMLProcessor(
+          Page.fromMap(<String, dynamic>{
+            ...page.page,
+            'html': filterGroupsHtml(page.html, _groupsFilter),
+          }),
+          prefs)
+      .html;
+
+  // Replace the content in place, as reloading the page on each key flickers
+  void showFilteredGroups() => webViewController.runJavaScript('''
+    if (document.body) {
+      document.body.innerHTML = ${json.encode(wrapHTML(getFilteredGroupsHtml()))};
+      window.scrollTo(window.scrollX, 0);
+    }''');
 
   void checkForHtmlChanges() {
     final String newHtml = PageHTMLProcessor(page, prefs).html;
@@ -863,7 +951,10 @@ class PageViewState extends State<PageView> {
     }
   }
 
-  String processHTML() => '<p style="word-wrap: break-word;">$html</p>';
+  String processHTML() => wrapHTML(html);
+
+  String wrapHTML(String content) =>
+      '<p style="word-wrap: break-word;">$content</p>';
 
   Future<NavigationDecision> onWebViewNavigation(
       NavigationRequest request, BuildContext context) async {
@@ -892,6 +983,28 @@ class PageViewState extends State<PageView> {
       icon: const Icon(Icons.share),
     );
   }
+
+  Widget buildGroupsFilterField() => Padding(
+        padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+        child: TextField(
+          controller: _groupsFilterController,
+          maxLines: 1,
+          style: const TextStyle(fontSize: 20),
+          decoration: InputDecoration(
+            hintText: 'חיפוש קבוצה',
+            contentPadding: const EdgeInsets.symmetric(vertical: 12),
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: _groupsFilter.isEmpty
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.clear),
+                    onPressed: _groupsFilterController.clear),
+            border: OutlineInputBorder(
+                borderSide: const BorderSide(width: 1),
+                borderRadius: BorderRadius.circular(32.0)),
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -923,6 +1036,7 @@ class PageViewState extends State<PageView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
+              if (isWhatsAppGroupsPage) buildGroupsFilterField(),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: tagsList(page.tags, page, prefs,
@@ -1097,19 +1211,6 @@ class _MainState extends State<Main> {
     return parseToWords(s.substring(0, pos))
       ..add(s.substring(pos + 1, nextPos - pos - 1))
       ..addAll(parseToWords(s.substring(nextPos + 1)));
-  }
-
-  String searchable(String s) {
-    return s
-        .toLowerCase()
-        .replaceAll('-', '')
-        .replaceAll('"', '')
-        .replaceAll("'", '')
-        .replaceAll('ם', 'מ')
-        .replaceAll('ן', 'נ')
-        .replaceAll('ץ', 'צ')
-        .replaceAll('ף', 'פ')
-        .replaceAll('ך', 'כ');
   }
 
   bool isPageMatchWord(Page page, String word) {
@@ -1348,7 +1449,7 @@ class _MainState extends State<Main> {
           final Map<String, List<Page>> updatedData = <String, List<Page>>{
             'pages': pages
           };
-          _prefs.setString('data', jsonEncode(updatedData));
+          _prefs.setString('data', json.encode(updatedData));
         }
       } else {
         showError(
