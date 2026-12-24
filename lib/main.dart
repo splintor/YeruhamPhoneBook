@@ -26,6 +26,7 @@ List<Page> pages = <Page>[];
 List<String> tags = <String>[];
 const String siteDomain = 'yeruham-phone-book.vercel.app';
 const String siteUrl = 'https://$siteDomain';
+const String whatsAppGroupsUrl = '$siteUrl/קבוצות_וואטסאפ_ירוחמיות';
 final List<PageViewState> openPageViews = <PageViewState>[];
 const int previewMaxLines = 8;
 const int patchLevel = 2;
@@ -225,8 +226,8 @@ Future<void> openUrl(
   }
 }
 
-Future<void> openUrlOrPage(String url, Page sourcePage, SharedPreferences prefs,
-    BuildContext context) async {
+Future<void> openUrlOrPage(String url, Page? sourcePage,
+    SharedPreferences prefs, BuildContext context) async {
   String urlToUse = url.contains('%') ? Uri.decodeFull(url) : url;
   urlToUse = urlToUse
       .replaceAll(' ', '_')
@@ -323,7 +324,7 @@ String whatsappUrl(String phone) =>
     'whatsapp://send?phone=${phone.replaceAll('-', '').replaceFirst('0', '+972')}';
 
 String whatsAppLink(String phone) =>
-    '<a href="${whatsappUrl(phone)}"><img width="$whatsAppImageWebSize" alt="WhatsApp" height="$whatsAppImageWebSize" style="top: 18px; position: relative;" src="data:image/jpeg;base64,$whatsappImageData"></a>';
+    '<a href="${whatsappUrl(phone)}"><img width="$whatsAppImageWebSize" alt="WhatsApp" height="$whatsAppImageWebSize" style="top: 18px; position: relative;" src="data:image/png;base64,$whatsappImageData"></a>';
 
 Future<Page> getAboutPage() async {
   final Future<PackageInfo> packageInfoPromise = PackageInfo.fromPlatform();
@@ -1399,6 +1400,33 @@ class _MainState extends State<Main> {
   Future<void> openAboutPage() async =>
       openPage(await getAboutPage(), null, _prefs, context);
 
+  Widget? buildWhatsAppGroupsLink() {
+    if (!_isUserVerified ||
+        getMainWidgetText() != null ||
+        _searchString.isNotEmpty ||
+        _openedTag != null) {
+      return null;
+    }
+
+    return Padding(
+      // Keep the link above the on-screen keyboard
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(
+        top: false,
+        child: Center(
+          heightFactor: 1,
+          child: TextButton.icon(
+            onPressed: () =>
+                openUrlOrPage(whatsAppGroupsUrl, null, _prefs, context),
+            icon: whatsAppImage,
+            label: const Text('קבוצות ווטסאפ ירוחמיות',
+                style: TextStyle(fontSize: searchResultFontSize)),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget? buildSearchContent() {
     if (_searchString.isEmpty && _openedTag == null) {
       return GestureDetector(
@@ -1613,6 +1641,7 @@ class _MainState extends State<Main> {
         ],
       ),
       body: buildMainWidget(),
+      bottomNavigationBar: buildWhatsAppGroupsLink(),
       floatingActionButton: getFeedbackButton(),
     );
   }
