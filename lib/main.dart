@@ -589,6 +589,13 @@ String getPageInnerText(Page page, {bool leaveAnchors = false}) =>
         .replaceAll(multipleNewLinesRE, '\n')
         .trim());
 
+// The search words might come after other text in the same line
+final RegExp searchWordsRE = RegExp(r'\s*מילות +חיפוש.*');
+
+String getPageShareText(Page page) =>
+    '${page.title}\n${getPageInnerText(page).replaceAll(searchWordsRE, '')}'
+        .trim();
+
 final RegExp styleURLRE = RegExp(r" ?style=';*'");
 final RegExp specialCharsRE = RegExp(r'[\u2000-\u2BFF]');
 final RegExp spanElementRE = RegExp(r'<span>([^<]*)</span>');
@@ -975,9 +982,7 @@ class PageViewState extends State<PageView> {
     return FloatingActionButton.extended(
       onPressed: () {
         sendToLog('שותף הדף "${page.title}"', prefs);
-        Share.share(
-            '${page.title}\n${getPageInnerText(page, leaveAnchors: false)}',
-            subject: page.title);
+        Share.share(getPageShareText(page), subject: page.title);
       },
       label: const Text('שתף'),
       icon: const Icon(Icons.share),
