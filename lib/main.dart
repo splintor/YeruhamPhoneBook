@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:collection/collection.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -28,7 +29,8 @@ const String siteDomain = 'yeruham-phone-book.vercel.app';
 const String siteUrl = 'https://$siteDomain';
 const String whatsAppGroupsUrl = '$siteUrl/קבוצות_וואטסאפ_ירוחמיות';
 final List<PageViewState> openPageViews = <PageViewState>[];
-const int previewMaxLines = 8;
+const int previewMaxLines = 2;
+const int previewMaxPhones = 4;
 const int patchLevel = 2;
 final int startOfTime = DateTime(1900, 12, 1).millisecondsSinceEpoch;
 
@@ -49,9 +51,7 @@ const int searchResultsLimit = 40;
 const Duration searchOverflowDuration = Duration(seconds: 2);
 const TextStyle emptyListMessageStyle = TextStyle(fontSize: 20);
 const TextStyle tagTitleStyle = TextStyle(fontSize: 22);
-const double searchResultFontSize = 20;
-const double whatsAppImageSize = 34;
-const double addContactImageSize = 38;
+const double whatsAppImageSize = 28;
 const double whatsAppImageWebSize = 72;
 const String newPagesKeyword = '#חדשים';
 Timer? _searchDebounce;
@@ -93,9 +93,63 @@ class Page {
 bool isPageSearchable(Page page) =>
     page.isDeleted != true && page.text.isNotEmpty;
 
-class YeruhamPhonebookApp extends StatelessWidget {
-  static const int _primaryColor = 0xFF5F1B68;
+const Color primaryColor = Color(0xFF5F1B68);
+const Color backgroundColor = Color(0xFFFAF7FB);
+const Color softPrimaryColor = Color(0xFFF3EAF5);
+const Color fieldColor = Color(0xFFEFE6F1);
+const Color borderColor = Color(0xFFE3D8E6);
+const Color textColor = Color(0xFF241A27);
+const Color secondaryTextColor = Color(0xFF5C4E60);
+const Color publicColor = Color(0xFF14532D);
+const Color softPublicColor = Color(0xFFE1F3E6);
 
+ThemeData buildTheme() {
+  final OutlineInputBorder fieldBorder = OutlineInputBorder(
+      borderSide: BorderSide.none, borderRadius: BorderRadius.circular(32));
+  return ThemeData(
+    colorScheme: ColorScheme.fromSeed(seedColor: primaryColor).copyWith(
+        primary: primaryColor,
+        surface: backgroundColor,
+        onSurface: textColor,
+        onSurfaceVariant: secondaryTextColor),
+    scaffoldBackgroundColor: backgroundColor,
+    appBarTheme: const AppBarTheme(
+      systemOverlayStyle: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        statusBarBrightness: Brightness.light,
+        systemNavigationBarColor: backgroundColor,
+        systemNavigationBarIconBrightness: Brightness.dark,
+      ),
+      backgroundColor: backgroundColor,
+      foregroundColor: primaryColor,
+      centerTitle: false,
+    ),
+    cardTheme: CardTheme(
+      color: Colors.white,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+          side: const BorderSide(color: borderColor),
+          borderRadius: BorderRadius.circular(16)),
+    ),
+    floatingActionButtonTheme: const FloatingActionButtonThemeData(
+      backgroundColor: Color(0xFFEBDDEE),
+      foregroundColor: primaryColor,
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: fieldColor,
+      border: fieldBorder,
+      enabledBorder: fieldBorder,
+      focusedBorder: fieldBorder.copyWith(
+          borderSide: const BorderSide(color: primaryColor, width: 1.5)),
+    ),
+  );
+}
+
+class YeruhamPhonebookApp extends StatelessWidget {
   const YeruhamPhonebookApp({super.key});
 
   @override
@@ -103,22 +157,7 @@ class YeruhamPhonebookApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: appTitle,
-      theme: ThemeData(
-          primarySwatch: const MaterialColor(
-        _primaryColor,
-        <int, Color>{
-          50: Color(0xFFF3E5F5),
-          100: Color(0xFFE1BEE7),
-          200: Color(0xFFCE93D8),
-          300: Color(0xFFBA68C8),
-          400: Color(0xFFAB47BC),
-          500: Color(_primaryColor),
-          600: Color(0xFF8E24AA),
-          700: Color(0xFF7B1FA2),
-          800: Color(0xFF6A1B9A),
-          900: Color(0xFF4A148C),
-        },
-      )),
+      theme: buildTheme(),
       home: const Main(),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       supportedLocales: const <Locale>[
@@ -381,24 +420,22 @@ Page getErrorPage(String title, Object error) {
     ''';
 }
 
-const String anchorPattern =
-    '<a [^>]*href=["\']([^"\']+)["\'][^>]*>([^<]*)</a>';
-final RegExp anchorPatternRE = RegExp(anchorPattern, caseSensitive: false);
-const String urlPattern = 'http[^\'">]+';
+const String urlPattern = 'https?://[^\\s\'">]+';
 final RegExp urlPatternRE = RegExp(urlPattern, caseSensitive: false);
-const String emailPattern = r'\S+@\S+';
+const String emailPattern = r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+';
 final RegExp emailPatternRE = RegExp(emailPattern, caseSensitive: false);
 const String phonePattern = r'([01][\d-]{8,})|(\*\d{3,})|(\d{3,}\*)';
 final RegExp phonePatternRE = RegExp(phonePattern, caseSensitive: false);
 final RegExp linkRegExp = RegExp(
-    '($anchorPattern)|($urlPattern)|($emailPattern)|$phonePattern',
+    '($urlPattern)|($emailPattern)|$phonePattern',
     caseSensitive: false);
 final Image whatsAppImage = Image.memory(base64Decode(whatsappImageData),
     height: whatsAppImageSize, width: whatsAppImageSize);
-final Image addContactImage = Image.memory(base64Decode(addContactImageData),
-    height: addContactImageSize, width: addContactImageSize);
-final Image addSmallContactImage = Image.memory(base64Decode(addContactImageData),
-    height: addContactImageSize * .9, width: addContactImageSize * .9);
+// Scaled up because the image has wide transparent margins
+final Widget whatsAppButtonImage = Transform.scale(
+    scale: 1.4,
+    child: Image.memory(base64Decode(whatsappImageData),
+        height: 44, width: 44));
 
 String getPageFamilyName(Page page) => page.title.split(RegExp(r'\s')).last;
 
@@ -406,98 +443,214 @@ String getPageGivenName(Page page) => page.title
     .substring(0, page.title.length - getPageFamilyName(page).length)
     .trim();
 
-WidgetSpan buildLinkComponent(String text, String linkToOpen, Page sourcePage,
-        SharedPreferences prefs, BuildContext context) =>
-    WidgetSpan(
-        child: InkWell(
-      child: Text(
-        text,
+class PagePhone {
+  PagePhone(this.number, this.label);
+
+  final String number;
+  final String label;
+
+  String get digits => number.replaceAll('-', '');
+  bool get isMobile => digits.startsWith('05');
+}
+
+/// A piece of text in a search result card, which opens [link] if it has one.
+class TextPart {
+  TextPart(this.text, [this.link]);
+
+  final String text;
+  final String? link;
+}
+
+// Anchors are kept as marked text while the other tags are removed
+final RegExp anchorRE = RegExp(
+    '<a\\s[^>]*?href=(["\'])(.*?)\\1[^>]*>(.*?)</a>',
+    caseSensitive: false,
+    dotAll: true);
+final RegExp markedAnchorRE = RegExp('\u0001(.*?)\u0002(.*?)\u0003');
+
+String markAnchor(Match match) {
+  final String text = match
+      .group(3)!
+      .replaceAll(anyTagRE, ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  final String link = match.group(2)!.trim().replaceAll('&amp;', '&');
+  return text.isEmpty
+      ? ' '
+      : '\u0001${link.startsWith('/') ? '$siteUrl$link' : link}\u0002$text\u0003';
+}
+
+List<TextPart> parsePlainText(String text) {
+  final List<TextPart> parts = <TextPart>[];
+  int start = 0;
+  for (final RegExpMatch match in linkRegExp.allMatches(text)) {
+    final String linkText = match.group(0)!;
+    if (match.start > start) {
+      parts.add(TextPart(text.substring(start, match.start)));
+    }
+    parts.add(TextPart(
+        linkText,
+        linkText.contains(urlPatternRE)
+            ? linkText
+            : linkText.contains(emailPatternRE)
+                ? 'mailto:$linkText'
+                : phoneNumberUrl(linkText)));
+    start = match.end;
+  }
+  if (start < text.length) {
+    parts.add(TextPart(text.substring(start)));
+  }
+
+  return parts;
+}
+
+List<TextPart> parseLine(String line) {
+  final List<TextPart> parts = <TextPart>[];
+  int start = 0;
+  for (final RegExpMatch match in markedAnchorRE.allMatches(line)) {
+    parts
+      ..addAll(parsePlainText(line.substring(start, match.start)))
+      ..add(TextPart(match.group(2)!, match.group(1)));
+    start = match.end;
+  }
+
+  return parts..addAll(parsePlainText(line.substring(start)));
+}
+
+/// What a page shows in its search result card.
+class PageSummary {
+  PageSummary(Page page) {
+    final List<String> lines =
+        htmlToText(page.html.replaceAllMapped(anchorRE, markAnchor))
+            .replaceAll('&nbsp;', ' ')
+            .replaceAll(searchWordsRE, '')
+            .split('\n');
+    for (final String line in lines) {
+      List<TextPart> parts = parseLine(line.trim());
+      final String text = parts.map((TextPart part) => part.text).join();
+      if (text.contains('פקס')) {
+        // Fax numbers should not be dialed
+        parts = parts
+            .map((TextPart part) => part.link?.startsWith('tel:') ?? false
+                ? TextPart(part.text)
+                : part)
+            .toList(growable: false);
+      }
+
+      String rest = text;
+      bool hasPhone = false;
+      for (final TextPart part in parts) {
+        final String link = part.link ?? '';
+        if (link.startsWith('mailto:')) {
+          final String email = link.substring('mailto:'.length).split('?').first;
+          if (!emails.contains(email)) {
+            emails.add(email);
+          }
+        } else if (link.startsWith('tel:')) {
+          final String? number = phonePatternRE.stringMatch(part.text);
+          if (number == null) {
+            continue;
+          }
+
+          final String label =
+              text.contains(':') ? text.split(':').first.trim() : '';
+          final PagePhone phone = PagePhone(number, label);
+          if (phones.every((PagePhone p) => p.digits != phone.digits)) {
+            phones.add(phone);
+          }
+          hasPhone = true;
+          rest = rest.replaceFirst(number, '');
+        }
+      }
+
+      // The card shows the phones by itself, so skip lines of only a phone
+      rest = rest.trim();
+      if (rest.isNotEmpty && !(hasPhone && rest.endsWith(':'))) {
+        details.add(parts);
+      }
+    }
+  }
+
+  final List<PagePhone> phones = <PagePhone>[];
+  final List<String> emails = <String>[];
+  final List<List<TextPart>> details = <List<TextPart>>[];
+}
+
+class LinkedText extends StatefulWidget {
+  const LinkedText(this.lines,
+      {super.key, required this.style, required this.onOpenLink});
+
+  final List<List<TextPart>> lines;
+  final TextStyle style;
+  final void Function(String link) onOpenLink;
+
+  @override
+  State<LinkedText> createState() => _LinkedTextState();
+}
+
+class _LinkedTextState extends State<LinkedText> {
+  final List<TapGestureRecognizer> _recognizers = <TapGestureRecognizer>[];
+
+  void disposeRecognizers() {
+    for (final TapGestureRecognizer recognizer in _recognizers) {
+      recognizer.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  @override
+  void dispose() {
+    disposeRecognizers();
+    super.dispose();
+  }
+
+  TextSpan buildPart(TextPart part) {
+    final String? link = part.link;
+    if (link == null) {
+      return TextSpan(text: part.text);
+    }
+
+    final TapGestureRecognizer recognizer = TapGestureRecognizer()
+      ..onTap = () => widget.onOpenLink(link);
+    _recognizers.add(recognizer);
+    return TextSpan(
+        text: part.text,
+        recognizer: recognizer,
         style: const TextStyle(
-          color: Colors.blueAccent,
-          decoration: TextDecoration.underline,
-          fontSize: searchResultFontSize,
-        ),
-      ),
-      onTap: () => openUrlOrPage(linkToOpen, sourcePage, prefs, context),
-    ));
-
-List<InlineSpan> linkify(String text, Page sourcePage, SharedPreferences prefs,
-    BuildContext context, String emails) {
-  final List<InlineSpan> list = <InlineSpan>[];
-  final List<String> lines = text.split('\n');
-  if (lines.length > previewMaxLines) {
-    text = lines.sublist(0, previewMaxLines - 1).join('\n');
-  }
-  final RegExpMatch? match = linkRegExp.firstMatch(text);
-  if (match == null) {
-    text = text.trim();
-    if (text.isNotEmpty && !text.contains('מילות חיפוש')) {
-      list.add(TextSpan(text: '\n$text'));
-    }
-
-    return list;
+            color: primaryColor,
+            decoration: TextDecoration.underline,
+            decorationColor: primaryColor));
   }
 
-  if (match.start > 0) {
-    list.add(TextSpan(text: text.substring(0, match.start)));
+  @override
+  Widget build(BuildContext context) {
+    disposeRecognizers();
+    return Text.rich(
+      TextSpan(children: <InlineSpan>[
+        for (int i = 0; i < widget.lines.length; i++) ...<InlineSpan>[
+          if (i > 0) const TextSpan(text: '\n'),
+          ...widget.lines[i].map(buildPart),
+        ],
+      ]),
+      maxLines: previewMaxLines,
+      overflow: TextOverflow.ellipsis,
+      style: widget.style,
+    );
+  }
+}
+
+String addContactUrl(Page page, PagePhone phone, List<String> emails) {
+  final String givenName =
+      phone.label.isEmpty || phone.label.contains(phoneTitleRE)
+          ? getPageGivenName(page)
+          : phone.label;
+  String url =
+      'addUser?givenName=${Uri.encodeQueryComponent(givenName)}&familyName=${Uri.encodeQueryComponent(getPageFamilyName(page))}&phones=${phone.number}';
+  if (emails.isNotEmpty) {
+    url += '&emails=${Uri.encodeQueryComponent(emails.join(','))}';
   }
 
-  String itemEmails = emails;
-  final String linkText = match.group(0)!;
-  final RegExpMatch? anchorMatch = anchorPatternRE.firstMatch(linkText);
-  if (anchorMatch != null) {
-    if (anchorMatch.group(2)?.trim().isNotEmpty ?? false) {
-      if (anchorMatch.group(1)?.startsWith('mailto:') ?? false) {
-        if (itemEmails.isNotEmpty) itemEmails += ',';
-        itemEmails += anchorMatch.group(2)!.trim();
-      }
-      list.add(buildLinkComponent(anchorMatch.group(2)!, anchorMatch.group(1)!,
-          sourcePage, prefs, context));
-    }
-  } else if (linkText.contains(urlPatternRE)) {
-    list.add(
-        buildLinkComponent(linkText, linkText, sourcePage, prefs, context));
-  } else if (linkText.contains(emailPatternRE)) {
-    if (itemEmails.isNotEmpty) itemEmails += ',';
-    itemEmails += linkText.trim();
-    list.add(buildLinkComponent(
-        linkText, 'mailto:$linkText', sourcePage, prefs, context));
-  } else if (linkText.contains(phonePatternRE)) {
-    if (!inContacts(linkText)) {
-      String label = text.split(':')[0].trim();
-      String givenName = label.contains(phoneTitleRE) ? getPageGivenName(sourcePage) : label;
-      String familyName = getPageFamilyName(sourcePage);
-      String dummyUrl =
-          'addUser?givenName=${Uri.encodeQueryComponent(givenName)}&familyName=${Uri.encodeQueryComponent(familyName)}&phones=$linkText';
-
-      if (emails.isNotEmpty) {
-        dummyUrl += '&emails=${Uri.encodeQueryComponent(emails)}';
-      }
-
-      list.add(WidgetSpan(
-          child: InkWell(
-        child: addSmallContactImage,
-        onTap: () => addContact(context, dummyUrl, prefs),
-      )));
-    }
-    if (linkText.startsWith('05')) {
-      list.add(WidgetSpan(
-          child: InkWell(
-        child: whatsAppImage,
-        onTap: () => openUrl(whatsappUrl(linkText), sourcePage, prefs),
-      )));
-    }
-    list.add(buildLinkComponent(
-        linkText, phoneNumberUrl(linkText), sourcePage, prefs, context));
-  } else {
-    sendToLog('בעייה בבניית קישור עבור "$linkText"', prefs);
-    throw 'Unexpected match: $linkText';
-  }
-
-  list.addAll(linkify(text.substring(match.start + linkText.length), sourcePage,
-      prefs, context, itemEmails));
-
-  return list;
+  return url;
 }
 
 class PageItem extends StatelessWidget {
@@ -506,49 +659,135 @@ class PageItem extends StatelessWidget {
   final Page page;
   final SharedPreferences prefs;
 
-  TextSpan buildLines(BuildContext context) {
-    final String text = getPageInnerText(page, leaveAnchors: true);
-    final List<InlineSpan> lines = linkify(text, page, prefs, context, '');
+  Widget buildButton(String tooltip, Widget icon, VoidCallback onPressed,
+          {Color background = softPrimaryColor}) =>
+      IconButton(
+        tooltip: tooltip,
+        icon: icon,
+        onPressed: onPressed,
+        style: IconButton.styleFrom(
+            backgroundColor: background,
+            foregroundColor: primaryColor,
+            padding: EdgeInsets.zero,
+            fixedSize: const Size(44, 44)),
+      );
 
-    if (lines.isNotEmpty && lines[lines.length - 1] is TextSpan) {
-      final TextSpan textSpan = lines[lines.length - 1] as TextSpan;
-      if (textSpan.text?.trim().isEmpty ?? true) {
-        lines.removeLast();
-      }
-    }
+  List<Widget> buildButtons(
+          BuildContext context, PagePhone phone, List<String> emails) =>
+      <Widget>[
+        if (!inContacts(phone.digits))
+          buildButton(
+              'הוספה לאנשי הקשר',
+              const Icon(Icons.person_add_alt),
+              () => addContact(
+                  context, addContactUrl(page, phone, emails), prefs)),
+        if (phone.isMobile)
+          // The most common action, so its icon fills the whole button
+          buildButton('ווטסאפ', whatsAppButtonImage,
+              () => openUrl(whatsappUrl(phone.number), page, prefs),
+              background: Colors.transparent),
+        buildButton('חיוג', const Icon(Icons.phone),
+            () => openUrl(phoneNumberUrl(phone.number), page, prefs)),
+      ];
 
-    return TextSpan(
-      children: lines,
-      style: const TextStyle(fontSize: searchResultFontSize, height: 1.6),
-    );
-  }
+  Widget buildPhoneRow(
+          BuildContext context, PagePhone phone, List<String> emails) =>
+      Row(
+        children: <Widget>[
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                if (phone.label.isNotEmpty)
+                  Text(phone.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 14, color: secondaryTextColor)),
+                Text(phone.number,
+                    textDirection: ui.TextDirection.ltr,
+                    style: const TextStyle(fontSize: 16)),
+              ],
+            ),
+          ),
+          ...buildButtons(context, phone, emails),
+        ],
+      );
 
   @override
-  Widget build(BuildContext context) => InkWell(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              page.title,
-              maxLines: 20,
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w900,
-                color: Colors.deepPurple,
-                decoration: TextDecoration.underline,
-              ),
+  Widget build(BuildContext context) {
+    final PageSummary summary = PageSummary(page);
+    final List<PagePhone> phones = summary.phones;
+    const TextStyle detailsStyle =
+        TextStyle(fontSize: 16, color: secondaryTextColor);
+    // With several phones, we can't tell which phone each email belongs to
+    final List<String> contactEmails =
+        phones.length == 1 || summary.emails.length == 1
+            ? summary.emails
+            : <String>[];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Card(
+        child: InkWell(
+          onTap: () => openPage(page, null, prefs, context),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            page.title,
+                            style: const TextStyle(
+                                fontSize: 20, fontWeight: FontWeight.w600),
+                          ),
+                          if (summary.details.isNotEmpty)
+                            LinkedText(
+                                summary.details
+                                    .take(previewMaxLines)
+                                    .toList(growable: false),
+                                style: detailsStyle.copyWith(height: 1.6),
+                                onOpenLink: (String link) =>
+                                    openUrlOrPage(link, page, prefs, context)),
+                          if (phones.length == 1)
+                            Text(phones.single.number,
+                                textDirection: ui.TextDirection.ltr,
+                                style: detailsStyle),
+                        ],
+                      ),
+                    ),
+                    if (phones.length == 1)
+                      ...buildButtons(context, phones.single, contactEmails)
+                    else if (phones.isEmpty)
+                      const Icon(Icons.chevron_right,
+                          color: secondaryTextColor),
+                  ],
+                ),
+                if (phones.length > 1) ...<Widget>[
+                  for (final PagePhone phone in phones.take(previewMaxPhones))
+                    buildPhoneRow(context, phone, contactEmails),
+                  if (phones.length > previewMaxPhones)
+                    Text('ועוד ${phones.length - previewMaxPhones} בדף המלא',
+                        style: detailsStyle),
+                ],
+                if (page.tags?.isNotEmpty ?? false)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: tagsList(page.tags, page, prefs,
+                        filled: false, openTag: openTag, context: context),
+                  ),
+              ],
             ),
-            tagsList(page.tags, page, prefs,
-                filled: false, openTag: openTag, context: context),
-            Padding(
-              padding: const EdgeInsets.only(top: 2, bottom: 20),
-              child: Text.rich(buildLines(context),
-                  maxLines: previewMaxLines, overflow: TextOverflow.ellipsis),
-            )
-          ],
+          ),
         ),
-        onTap: () => openPage(page, null, prefs, context),
-      );
+      ),
+    );
+  }
 }
 
 class PageDataValue {
@@ -577,15 +816,15 @@ class PageDataValue {
 final RegExp newLineTagsRE = RegExp(r'<(div|br|p)(\s+[^>]+)*/?>');
 final RegExp bulletsTagsRE = RegExp(r'<li[^>]*>');
 final RegExp anyTagRE = RegExp(r'<[^>]*>');
-final RegExp anyTagButAnchorRE = RegExp(r'<[^aA/][^>]*>|</[^aA][^>]*>');
 final RegExp multipleNewLinesRE = RegExp(r'(\s*\n)+');
 
-String getPageInnerText(Page page, {bool leaveAnchors = false}) =>
-    replaceEmail(page.html
+String getPageInnerText(Page page) => htmlToText(page.html);
+
+String htmlToText(String html) => replaceEmail(html
         .replaceAll(RegExp(r'\n\s*'), ' ')
         .replaceAll(newLineTagsRE, '\n')
         .replaceAll(bulletsTagsRE, '\n* ')
-        .replaceAll(leaveAnchors ? anyTagButAnchorRE : anyTagRE, ' ')
+        .replaceAll(anyTagRE, ' ')
         .replaceAll(multipleNewLinesRE, '\n')
         .trim());
 
@@ -1004,9 +1243,6 @@ class PageViewState extends State<PageView> {
                 : IconButton(
                     icon: const Icon(Icons.clear),
                     onPressed: _groupsFilterController.clear),
-            border: OutlineInputBorder(
-                borderSide: const BorderSide(width: 1),
-                borderRadius: BorderRadius.circular(32.0)),
           ),
         ),
       );
@@ -1476,6 +1712,9 @@ class _MainState extends State<Main> {
         fontWeight: FontWeight.bold,
       ),
       decoration: InputDecoration(
+        hintText: 'חיפוש שם, עסק או טלפון',
+        hintStyle: const TextStyle(
+            fontWeight: FontWeight.normal, color: secondaryTextColor),
         contentPadding: const EdgeInsets.symmetric(vertical: 16),
         prefixIcon: const Icon(Icons.search),
         suffixIcon: _searchString.isEmpty
@@ -1485,9 +1724,6 @@ class _MainState extends State<Main> {
                 onPressed: () {
                   _searchTextController.clear();
                 }),
-        border: OutlineInputBorder(
-            borderSide: const BorderSide(width: 1),
-            borderRadius: BorderRadius.circular(32.0)),
       ),
     );
   }
@@ -1519,14 +1755,22 @@ class _MainState extends State<Main> {
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
         top: false,
-        child: Center(
-          heightFactor: 1,
-          child: TextButton.icon(
-            onPressed: () =>
-                openUrlOrPage(whatsAppGroupsUrl, null, _prefs, context),
-            icon: whatsAppImage,
-            label: const Text('קבוצות ווטסאפ ירוחמיות',
-                style: TextStyle(fontSize: searchResultFontSize)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+          child: Card(
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundColor: softPublicColor,
+                child: whatsAppImage,
+              ),
+              title: const Text('קבוצות ווטסאפ ירוחמיות',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+              subtitle: const Text('חיפוש והצטרפות לקבוצות',
+                  style: TextStyle(fontSize: 14, color: secondaryTextColor)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () =>
+                  openUrlOrPage(whatsAppGroupsUrl, null, _prefs, context),
+            ),
           ),
         ),
       ),
@@ -1535,9 +1779,11 @@ class _MainState extends State<Main> {
 
   Widget? buildSearchContent() {
     if (_searchString.isEmpty && _openedTag == null) {
-      return GestureDetector(
-        onTap: openAboutPage,
-        child: Image.asset('./assets/round_irus.png'),
+      return Center(
+        child: GestureDetector(
+          onTap: openAboutPage,
+          child: Image.asset('./assets/round_irus.png'),
+        ),
       );
     } else if (searchResultsLength() > searchResultsLimit &&
         _searchString != newPagesKeyword &&
@@ -1552,15 +1798,19 @@ class _MainState extends State<Main> {
           const TextSpan(text: 'לא נמצאו תוצאות מתאימות לחיפוש '),
           TextSpan(
             text: _searchString,
-            style: const TextStyle(color: Colors.blueAccent),
+            style: const TextStyle(color: primaryColor),
           ),
         ])),
       );
     } else {
       return ListView(
         children: <Widget>[
-          tagsList(_tagsSearchResults, null, _prefs,
-              filled: true, openTag: openTag, context: context),
+          if (_tagsSearchResults?.isNotEmpty ?? false)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: tagsList(_tagsSearchResults, null, _prefs,
+                  filled: true, openTag: openTag, context: context),
+            ),
           ..._searchResults
                   ?.map<PageItem>(
                       (Page page) => PageItem(page: page, prefs: _prefs))
@@ -1635,7 +1885,7 @@ class _MainState extends State<Main> {
                   ? null
                   : () => checkPhoneNumber(),
               style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.deepPurpleAccent,
+                  backgroundColor: primaryColor,
                   shape: const RoundedRectangleBorder(
                       borderRadius: BorderRadius.all(Radius.circular(30.0))),
                   padding: const EdgeInsets.all(16)),

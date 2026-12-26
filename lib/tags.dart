@@ -13,6 +13,8 @@ Widget tagsList(
   required BuildContext context,
 }) {
   return Wrap(
+    spacing: 6,
+    runSpacing: 6,
     children: (tags ?? <String>[])
         .map((String tag) => tagChip(tag,
             filled: filled,
@@ -29,32 +31,27 @@ Widget tagChip(
   bool filled = false,
 }) {
   final bool isPublic = text == 'ציבורי';
-  final Color tagColor = isPublic ? Colors.green : const Color(0xFF5F1B68);
-  final Color fillColor = filled ? tagColor : Colors.white;
-  final Color textColor = filled ? Colors.white : tagColor;
-  final double padding = filled ? 9 : 6;
-  final double fontSize = filled ? 16 : 12;
-  return InkWell(
+  final Color tagColor = isPublic ? main.publicColor : main.primaryColor;
+  final Color softColor =
+      isPublic ? main.softPublicColor : main.softPrimaryColor;
+  return Material(
+    color: filled ? tagColor : softColor,
+    borderRadius: BorderRadius.circular(100),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
       onTap: onTap,
-      child: Stack(
-        children: <Widget>[
-          Container(
-            padding: const EdgeInsets.fromLTRB(6, 12, 0, 5),
-            child: Container(
-              padding: EdgeInsets.all(padding),
-              decoration: BoxDecoration(
-                  color: fillColor,
-                  borderRadius: BorderRadius.circular(100),
-                  border: Border.all(color: textColor)),
-              child: Text(
-                text,
-                style: TextStyle(
-                  color: textColor,
-                  fontSize: fontSize,
-                ),
-              ),
-            ),
+      child: Padding(
+        padding: filled
+            ? const EdgeInsets.symmetric(horizontal: 14, vertical: 8)
+            : const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        child: Text(
+          text,
+          style: TextStyle(
+            color: filled ? Colors.white : tagColor,
+            fontSize: filled ? 16 : 13,
           ),
-        ],
-      ));
+        ),
+      ),
+    ),
+  );
 }
