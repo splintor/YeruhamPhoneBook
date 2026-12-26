@@ -53,6 +53,12 @@ const TextStyle emptyListMessageStyle = TextStyle(fontSize: 20);
 const TextStyle tagTitleStyle = TextStyle(fontSize: 22);
 const double whatsAppImageSize = 28;
 const double whatsAppImageWebSize = 72;
+
+/// The site's WhatsApp icon is tiny next to the large text of the page view, so
+/// size it by the text.
+const String webImagesStyle =
+    '<style>img[src*="whatsapp.svg"] { width: 1.1em !important; '
+    'height: 1.1em !important; vertical-align: -0.2em; margin-left: 0.3em; }</style>';
 const String newPagesKeyword = '#חדשים';
 Timer? _searchDebounce;
 
@@ -1200,7 +1206,7 @@ class PageViewState extends State<PageView> {
   String processHTML() => wrapHTML(html);
 
   String wrapHTML(String content) =>
-      '<p style="word-wrap: break-word;">$content</p>';
+      '<p style="word-wrap: break-word;">$webImagesStyle$content</p>';
 
   Future<NavigationDecision> onWebViewNavigation(
       NavigationRequest request, BuildContext context) async {
