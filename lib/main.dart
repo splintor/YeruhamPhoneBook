@@ -25,13 +25,15 @@ import 'secret.dart';
 
 List<Page> pages = <Page>[];
 List<String> tags = <String>[];
+final GlobalKey<ScaffoldMessengerState> scaffoldMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
 const String siteDomain = 'yeruham-phone-book.vercel.app';
 const String siteUrl = 'https://$siteDomain';
 const String whatsAppGroupsUrl = '$siteUrl/קבוצות_וואטסאפ_ירוחמיות';
 final List<PageViewState> openPageViews = <PageViewState>[];
 const int previewMaxLines = 2;
 const int previewMaxPhones = 4;
-const int patchLevel = 2;
+const int patchLevel = 3;
 final int startOfTime = DateTime(1900, 12, 1).millisecondsSinceEpoch;
 
 bool contactPermissionWasGranted = false;
@@ -48,7 +50,6 @@ void main() {
 const String appTitle = 'ספר הטלפונים של ירוחם';
 const Locale hebrewLocale = Locale('he', 'IL');
 const int searchResultsLimit = 40;
-const Duration searchOverflowDuration = Duration(seconds: 2);
 const TextStyle emptyListMessageStyle = TextStyle(fontSize: 20);
 const TextStyle tagTitleStyle = TextStyle(fontSize: 22);
 const double whatsAppImageSize = 28;
@@ -162,6 +163,7 @@ class YeruhamPhonebookApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
+      scaffoldMessengerKey: scaffoldMessengerKey,
       title: appTitle,
       theme: buildTheme(),
       home: const Main(),
@@ -199,15 +201,22 @@ void showInSnackBar(BuildContext context, String value,
       .showSnackBar(SnackBar(action: action, content: content));
 }
 
+/// Decodes each value by itself, as names might contain & or =
+Map<String, String> parseContactUrl(String url) => <String, String>{
+      for (final String part in url.substring(url.indexOf('?') + 1).split('&'))
+        if (part.contains('='))
+          part.substring(0, part.indexOf('=')): Uri.decodeQueryComponent(
+              part.substring(part.indexOf('=') + 1)),
+    };
+
 Future<void> addContact(
     BuildContext context, String url, SharedPreferences prefs) async {
   try {
-    final String queryString = Uri.decodeQueryComponent(url.split('?')[1]);
+    final Map<String, String> values = parseContactUrl(url);
     final Contact contact = Contact();
-    for (List<String> keyValue
-        in queryString.split('&').map((String v) => v.split('='))) {
-      final String value = keyValue[1];
-      switch (keyValue[0]) {
+    for (final MapEntry<String, String> entry in values.entries) {
+      final String value = entry.value;
+      switch (entry.key) {
         case 'givenName':
           contact.name.first = value;
           break;
@@ -236,7 +245,7 @@ Future<void> addContact(
       }
     }
 
-    sendToLog('בוצעה בקשה להוספת איש קשר "$url"', prefs);
+    sendToLog('בוצעה בקשה להוספת איש קשר "$values"', prefs);
     contact.displayName = [contact.name.first, contact.name.last].join(' ').trim();
     await FlutterContacts.openExternalInsert(contact);
     await loadContacts();
@@ -262,12 +271,20 @@ String pageLogSuffix(Page? sourcePage) {
 Future<void> openUrl(
     String url, Page? sourcePage, SharedPreferences prefs) async {
   sendToLog('נפתחה הכתובת "$url"${pageLogSuffix(sourcePage)}', prefs);
-  final Uri uri = Uri.parse(url);
-  if (await canLaunchUrl(uri)) {
-    await launchUrl(uri);
-  } else {
+  bool isOpened = false;
+  try {
+    final Uri uri = Uri.parse(url);
+    isOpened = await canLaunchUrl(uri) && await launchUrl(uri);
+  } catch (e) {
+    stderr.writeln('openUrl failed: $e');
+  }
+
+  if (!isOpened) {
     sendToLog('פתיחת הכתובת "$url" נכשלה', prefs);
-    throw 'Could not launch $url';
+    scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
+        content: Text(url.startsWith('whatsapp:')
+            ? 'לא ניתן לפתוח את ווטסאפ. האם הוא מותקן במכשיר?'
+            : 'לא ניתן לפתוח את הקישור')));
   }
 }
 
@@ -290,21 +307,23 @@ String normalizedNumber(String number) {
   return number.replaceAll(RegExp(r'\D'), '');
 }
 
+/// Whether [number] is a complete number, and not one that is still being typed
+bool isCompleteNumber(String number) {
+  number = normalizedNumber(number);
+  return number.length >=
+      (number.startsWith('05') || number.startsWith('07') ? 10 : 9);
+}
+
 Page? getNumberPage(String number) {
   if (number.isEmpty || pages.isEmpty) {
     return null;
   }
 
+  if (!isCompleteNumber(number)) {
+    return null;
+  }
+
   number = normalizedNumber(number);
-
-  if (number.length < 9) {
-    return null;
-  }
-
-  if ((number.startsWith('05') || number.startsWith('07')) &&
-      number.length < 10) {
-    return null;
-  }
 
   return pages.firstWhereOrNull((Page page) =>
           !(page.tags?.contains('ציבורי') ?? false) &&
@@ -998,7 +1017,7 @@ class PageHTMLProcessor {
     }
 
     String url =
-        'action:addUser?givenName=$givenName&familyName=$familyName&phones=$phones';
+        'action:addUser?givenName=${Uri.encodeQueryComponent(givenName)}&familyName=${Uri.encodeQueryComponent(familyName)}&phones=${Uri.encodeQueryComponent(phones)}';
     final List<PageDataValue> addressValues = dataValues
         .where((PageDataValue v) => v.label == 'כתובת')
         .toList(growable: false);
@@ -1008,7 +1027,7 @@ class PageHTMLProcessor {
         throw 'More than one address in ${page.title}';
       }
 
-      url += '&address=${addressValues[0].htmlValue}';
+      url += '&address=${Uri.encodeQueryComponent(stripHtmlTags(addressValues[0].htmlValue).trim())}';
     }
 
     if (mailValues.isNotEmpty) {
@@ -1024,7 +1043,7 @@ class PageHTMLProcessor {
       }
 
       if (emails != null) {
-        url += '&emails=$emails';
+        url += '&emails=${Uri.encodeQueryComponent(emails)}';
       }
     }
 
@@ -1319,7 +1338,6 @@ class _MainState extends State<Main> {
   List<Page>? _searchResults;
   List<String>? _tagsSearchResults;
   List<Page>? _updatedPages;
-  Timer? _searchOverflowTimer;
   bool _isUserVerified = false;
   final TextEditingController _phoneNumberController = TextEditingController();
   String? _phoneNumber;
@@ -1337,8 +1355,11 @@ class _MainState extends State<Main> {
 
   Future<void> fetchData() async {
     try {
-      _fetchError = null;
-      _reloadingData = true;
+      setState(() {
+        _fetchError = null;
+        _responseError = null;
+        _reloadingData = true;
+      });
       _prefs.remove('data');
 
       final http.Response response = await getData();
@@ -1348,10 +1369,11 @@ class _MainState extends State<Main> {
         _prefs.setString('data', response.body);
         final dynamic jsonData = json.decode(response.body);
         setState(() {
-          pages = parseData(jsonData, growable: false);
+          pages = parseData(jsonData, growable: true);
           getTagsFromPages();
           setLastUpdateDate(jsonData);
         });
+        _prefs.setInt('patchLevel', patchLevel);
       } else {
         _responseError =
             'Server returned an error: ${response.statusCode} ${response.body}';
@@ -1363,9 +1385,13 @@ class _MainState extends State<Main> {
       showError('טעינת הנתונים נכשלה.', e);
     }
 
-    _reloadingData = false;
-    _parsingPages = false;
+    setState(() {
+      _reloadingData = false;
+      _parsingPages = false;
+    });
   }
+
+  Future<void> loadAllData() => fetchData().then((_) => checkPhoneNumber());
 
   List<Page> parseData(dynamic jsonData, {required bool growable}) {
     final List<Map<String, dynamic>> dynamicPages =
@@ -1421,10 +1447,9 @@ class _MainState extends State<Main> {
             _isUserVerified = true;
             checkForUpdates(forceUpdate: false);
           } catch (_) {
-            fetchData().then((_) => checkPhoneNumber());
+            loadAllData();
           }
         }
-        _prefs.setInt('patchLevel', patchLevel);
       });
     });
 
@@ -1565,20 +1590,6 @@ class _MainState extends State<Main> {
       return a.title.compareTo(b.title);
     });
 
-    if (result.length > searchResultsLimit) {
-      if (_searchOverflowTimer != null ||
-          searchResultsLength() <= searchResultsLimit) {
-        setState(() {
-          _searchOverflowTimer?.cancel();
-
-          _searchOverflowTimer = Timer(
-            searchOverflowDuration,
-            () => setState(() => _searchOverflowTimer = null),
-          );
-        });
-      }
-    }
-
     if (_searchDebounce?.isActive ?? false) {
       _searchDebounce?.cancel();
     }
@@ -1663,7 +1674,7 @@ class _MainState extends State<Main> {
 
       if (response.statusCode == 200) {
         final dynamic jsonData = json.decode(response.body);
-        final List<Page> receivedPages = parseData(jsonData, growable: false);
+        final List<Page> receivedPages = parseData(jsonData, growable: true);
         final List<Page> updatedPages = <Page>[];
 
         setState(() {
@@ -1692,11 +1703,13 @@ class _MainState extends State<Main> {
           }
         });
 
-        if (updatedPages.isNotEmpty) {
+        // Deleted pages are not in updatedPages, but should be saved as well
+        if (reloadEntireData || receivedPages.isNotEmpty) {
           final Map<String, List<Page>> updatedData = <String, List<Page>>{
             'pages': pages
           };
           _prefs.setString('data', json.encode(updatedData));
+          _prefs.setInt('patchLevel', patchLevel);
         }
       } else {
         showError(
@@ -1791,10 +1804,6 @@ class _MainState extends State<Main> {
           child: Image.asset('./assets/round_irus.png'),
         ),
       );
-    } else if (searchResultsLength() > searchResultsLimit &&
-        _searchString != newPagesKeyword &&
-        _openedTag == null) {
-      return null;
     } else if (searchResultsLength() == 0 &&
         (_tagsSearchResults?.isEmpty ?? true)) {
       return Align(
@@ -1809,8 +1818,19 @@ class _MainState extends State<Main> {
         ])),
       );
     } else {
+      final bool isLimited = searchResultsLength() > searchResultsLimit &&
+          _searchString != newPagesKeyword &&
+          _openedTag == null;
       return ListView(
         children: <Widget>[
+          if (isLimited)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                  'מוצגות $searchResultsLimit מתוך ${formatNumberWithCommas(searchResultsLength())} תוצאות',
+                  style: const TextStyle(
+                      fontSize: 16, color: secondaryTextColor)),
+            ),
           if (_tagsSearchResults?.isNotEmpty ?? false)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -1818,7 +1838,8 @@ class _MainState extends State<Main> {
                   filled: true, openTag: openTag, context: context),
             ),
           ..._searchResults
-                  ?.map<PageItem>(
+                  ?.take(isLimited ? searchResultsLimit : searchResultsLength())
+                  .map<PageItem>(
                       (Page page) => PageItem(page: page, prefs: _prefs))
                   .toList(growable: false) ??
               <Widget>[]
@@ -1857,6 +1878,8 @@ class _MainState extends State<Main> {
   }
 
   Widget buildValidationView() {
+    final String phoneNumber = _phoneNumber ?? '';
+    final bool isKnownNumber = getNumberPage(phoneNumber) != null;
     return Column(
         mainAxisAlignment: MainAxisAlignment.start,
         children: <Widget>[
@@ -1874,6 +1897,10 @@ class _MainState extends State<Main> {
                 onEditingComplete: checkPhoneNumber,
                 onSubmitted: (String value) => checkPhoneNumber(),
                 decoration: InputDecoration(
+                  errorText: !isKnownNumber && isCompleteNumber(phoneNumber)
+                      ? 'מספר לא מוכר'
+                      : null,
+                  errorStyle: const TextStyle(fontSize: 16),
                   prefixIcon: const Icon(Icons.phone),
                   suffixIcon: _phoneNumber == null
                       ? null
@@ -1887,9 +1914,7 @@ class _MainState extends State<Main> {
           Container(
             padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 16),
             child: ElevatedButton(
-              onPressed: getNumberPage(_phoneNumber ?? '') == null
-                  ? null
-                  : () => checkPhoneNumber(),
+              onPressed: isKnownNumber ? checkPhoneNumber : null,
               style: ElevatedButton.styleFrom(
                   backgroundColor: primaryColor,
                   shape: const RoundedRectangleBorder(
@@ -1929,7 +1954,23 @@ class _MainState extends State<Main> {
   Widget buildMainWidget() {
     final String? mainWidgetText = getMainWidgetText();
     return mainWidgetText != null
-        ? Center(child: Text(mainWidgetText))
+        ? Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(mainWidgetText, textAlign: TextAlign.center),
+                ),
+                if (_fetchError != null || _responseError != null)
+                  FilledButton.icon(
+                    onPressed: loadAllData,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('נסה שוב'),
+                  ),
+              ],
+            ),
+          )
         : _isUserVerified
             ? buildSearchView()
             : buildValidationView();
